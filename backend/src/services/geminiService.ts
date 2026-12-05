@@ -9,13 +9,13 @@ import axios from 'axios';
  */
 const GEMINI_BASE = (process.env.GEMINI_URL || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
 
-export const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').replace(/^models\//, '');
+export const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-3.5-flash').replace(/^models\//, '');
 
 /**
- * Tried when the main model is overloaded (503) or rate-limited (429): a
- * lighter model has its own free-tier limits and is usually less busy.
+ * Tried when the main model is overloaded (503), rate-limited (429) or too
+ * slow: Flash-Lite is Google's stable, fast model with its own free-tier limits.
  */
-export const GEMINI_BACKUP_MODEL = (process.env.GEMINI_BACKUP_MODEL || 'gemini-2.5-flash-lite').replace(/^models\//, '');
+export const GEMINI_BACKUP_MODEL = (process.env.GEMINI_BACKUP_MODEL || 'gemini-3.1-flash-lite').replace(/^models\//, '');
 
 const RETRY_DELAY_MS = 1_200;
 
@@ -47,6 +47,12 @@ async function discoverModel(): Promise<string | null> {
   }
 }
 
+function thinkingFor(model: string): Record<string, unknown> {
+  if (/^gemini-[3-9]/.test(model)) return { thinkingConfig: { thinkingLevel: 'low' } };
+  if (/^gemini-2\.5-flash/.test(model)) return { thinkingConfig: { thinkingBudget: 0 } };
+  return {};
+}
+
 async function generate(model: string, prompt: string, temperature: number): Promise<string> {
   const res = await axios.post(
     `${GEMINI_BASE}/models/${encodeURIComponent(model)}:generateContent`,
@@ -55,12 +61,12 @@ async function generate(model: string, prompt: string, temperature: number): Pro
       generationConfig: {
         temperature,
         maxOutputTokens: 2048,
-        // 2.5 models "think" before answering by default, which made replies
-        // take 10+ seconds; coding help doesn't need it.
-        ...(/^gemini-2\.5-/.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {})
+        // Thinking before answering made replies take 10-90 seconds; quick
+        // coding help doesn't need it. Gemini 3 takes a level, 2.5 a token budget.
+        ...thinkingFor(model)
       }
     },
-    { headers: keyHeader(), timeout: 90_000 }
+    { headers: keyHeader(), timeout: 40_000 }
   );
   const parts = res.data?.candidates?.[0]?.content?.parts;
   const text = Array.isArray(parts) ? parts.map((p: any) => p?.text || '').join('') : '';
@@ -71,7 +77,9 @@ async function generate(model: string, prompt: string, temperature: number): Pro
   return text;
 }
 
-const isBusy = (error: any) => [429, 500, 503].includes(error?.response?.status);
+// Busy, rate-limited or too slow: worth trying again or trying the lighter model.
+const isTimeout = (error: any) => error?.code === 'ECONNABORTED' || /timeout/i.test(error?.message || '');
+const isBusy = (error: any) => [429, 500, 503].includes(error?.response?.status) || isTimeout(error);
 
 export async function geminiComplete(prompt: string, temperature = 0.7): Promise<string> {
   if (!geminiEnabled()) throw new Error('GEMINI_API_KEY is not set');
@@ -83,6 +91,8 @@ export async function geminiComplete(prompt: string, temperature = 0.7): Promise
   ];
   let lastError: any;
   for (const { model, wait } of attempts) {
+    // A model that just timed out won't be faster a second later: go to the next one.
+    if (wait && isTimeout(lastError)) continue;
     if (wait) await new Promise((r) => setTimeout(r, wait));
     try {
       return await generate(model, prompt, temperature);

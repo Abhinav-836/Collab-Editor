@@ -67,6 +67,22 @@ describe('AI providers', () => {
     expect(net.calls).toEqual(['gemini', 'ollama']);
   });
 
+  it('goes straight to the lighter Gemini model after a timeout', async () => {
+    const models: string[] = [];
+    net.gemini = async () => {
+      models.push('x');
+      if (models.length === 1) {
+        const err: any = new Error('timeout of 40000ms exceeded');
+        err.code = 'ECONNABORTED';
+        throw err;
+      }
+      return { data: { candidates: [{ content: { parts: [{ text: 'from lite' }] } }] } };
+    };
+    const { ollamaService } = await load(true);
+    expect(await ollamaService.generateCompletion('hi')).toBe('from lite');
+    expect(net.calls).toEqual(['gemini', 'gemini']);
+  });
+
   it('falls back to Ollama when every Gemini model is busy', async () => {
     net.gemini = fail(429, 'quota exceeded');
     const { ollamaService } = await load(true);

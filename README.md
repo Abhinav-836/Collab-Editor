@@ -40,7 +40,7 @@ The server holds the single source of truth for each room, so two people typing 
   - **Suggest improvements**: reviews the file and gives up to 5 concrete fixes, most important first, each with a pasteable code block
   - **Chat**: ask anything about the code
 
-  Any code block in a reply can be inserted at your cursor. Uses Google Gemini (`gemini-2.5-flash` by default) and falls back to Ollama Cloud (`gemma4:31b-cloud`) if Gemini fails, and the other way round. If the AI service is down you get a clear error, never a made-up answer
+  Any code block in a reply can be inserted at your cursor. Uses Google Gemini (`gemini-3.5-flash`, with `gemini-3.1-flash-lite` when it's busy) and falls back to Ollama Cloud (`gemma4:31b-cloud`) if Gemini fails, and the other way round. If the AI service is down you get a clear error, never a made-up answer
 - Works on mobile
 
 ## Run locally
@@ -94,7 +94,8 @@ npm run dev
 | `DATABASE_URL` | — | PostgreSQL; enables saved rooms and room passwords |
 | `REDIS_URL` | `redis://localhost:6379` | Presence store; the server runs without it |
 | `GEMINI_API_KEY` | — | Main AI model (free key from Google AI Studio) |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | |
+| `GEMINI_MODEL` | `gemini-3.5-flash` | |
+| `GEMINI_BACKUP_MODEL` | `gemini-3.1-flash-lite` | Used when the main model is busy or slow |
 | `OLLAMA_CLOUD_API_KEY` | — | Backup AI model |
 | `OLLAMA_CLOUD_URL` | `https://ollama.com/api` | |
 | `ROOM_TOKEN_SECRET` | derived from `DATABASE_URL` | Secret for signing room access tokens. Set it explicitly in production |

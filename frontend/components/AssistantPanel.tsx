@@ -22,7 +22,7 @@ interface AssistantPanelProps {
 }
 
 // Replaced by the server's list (Gemini first) as soon as it loads.
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_MODEL = 'gemini-3.5-flash';
 const FENCE_RE = /(`{3,})[^\n`]*\r?\n([\s\S]*?)\1/g;
 const TRUNCATED_NOTE = '\n\n(The file is very long, so only the first part was sent to the assistant.)';
 
