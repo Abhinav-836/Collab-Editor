@@ -11,6 +11,7 @@ import { getLanguage, SUPPORTED_LANGUAGES } from '@/lib/languages';
 import { getRoomToken, setRoomToken } from '@/lib/roomTokens';
 import { getUserColor } from '@/lib/userColor';
 import { track } from '@/lib/track';
+import { SHORT_URL } from '@/lib/site';
 
 type User = { userId: string; userName: string };
 
@@ -87,7 +88,7 @@ export default function RoomView({ roomId, userName }: { roomId: string; userNam
   const getSelection = useCallback(() => editorRef.current?.getSelectedText() ?? '', []);
 
   const copyInvite = async () => {
-    const link = `${window.location.origin}/room/${encodeURIComponent(roomId)}`;
+    const link = `${SHORT_URL || window.location.origin}/r/${encodeURIComponent(roomId)}`;
     try {
       await navigator.clipboard.writeText(link);
       setCopied(true);

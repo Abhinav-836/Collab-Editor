@@ -3,8 +3,10 @@ import '@fontsource-variable/fira-code';
 import type { Metadata, Viewport } from 'next';
 import { Analytics } from '@vercel/analytics/next';
 import './globals.css';
+import { SITE_URL } from '@/lib/site';
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: {
     default: 'Collab Editor — write code together in real time',
     template: '%s · Collab Editor'
