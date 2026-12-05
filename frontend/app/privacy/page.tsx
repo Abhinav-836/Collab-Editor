@@ -43,7 +43,7 @@ export default function Privacy() {
         </li>
         <li>
           The <strong>AI assistant</strong> sends the open file (or your selection), your question and the recent chat
-          to an AI model hosted by Ollama, which writes the answer.
+          to Google&rsquo;s Gemini API, which writes the answer. If Gemini is unavailable, the same request goes to Ollama Cloud instead.
         </li>
       </ul>
       <p>So don&rsquo;t put passwords, API keys or other secrets in a room.</p>
@@ -51,7 +51,7 @@ export default function Privacy() {
       <h2>Who else handles it</h2>
       <ul>
         <li>Render runs the server, Vercel hosts the website, Neon hosts the database and a Redis store holds short-term room data.</li>
-        <li>Wandbox runs code when you press Run. Ollama answers AI questions.</li>
+        <li>Wandbox runs code when you press Run. Google (Gemini API) answers AI questions, with Ollama Cloud as a backup.</li>
       </ul>
 
       <h2>Deleting a room</h2>

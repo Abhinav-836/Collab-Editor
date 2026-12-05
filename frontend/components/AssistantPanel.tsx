@@ -21,7 +21,8 @@ interface AssistantPanelProps {
   onClose: () => void;
 }
 
-const DEFAULT_MODEL = 'gemma4:31b-cloud';
+// Replaced by the server's list (Gemini first) as soon as it loads.
+const DEFAULT_MODEL = 'gemini-2.5-flash';
 const FENCE_RE = /(`{3,})[^\n`]*\r?\n([\s\S]*?)\1/g;
 const TRUNCATED_NOTE = '\n\n(The file is very long, so only the first part was sent to the assistant.)';
 
@@ -179,7 +180,7 @@ export default function AssistantPanel({ getCode, getSelection, language, onInse
               <span className="text-text"> Explain</span> will explain just that part.
             </p>
             <p className="mt-2 text-xs text-muted">
-              Your code and questions are sent to an AI model hosted by Ollama. Don&rsquo;t include passwords or keys.
+              Your code and questions are sent to Google Gemini (or Ollama Cloud as a backup). Don&rsquo;t include passwords or keys.
             </p>
             <ul className="mt-4 space-y-2">
               {CHAT_STARTERS.map((s) => (

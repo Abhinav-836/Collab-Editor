@@ -12,7 +12,7 @@ A real-time collaborative code editor. Create a room, share the link, and everyo
 | **Backend** | Node.js, Express, `ws` WebSockets, TypeScript — deployed on Render |
 | **Storage** | PostgreSQL for room documents (optional), Redis for presence (optional) |
 | **Code runner** | [Wandbox](https://wandbox.org) — free, no API key |
-| **AI** | Ollama Cloud models |
+| **AI** | Google Gemini (main), Ollama Cloud (backup) |
 
 ## How it works
 
@@ -40,7 +40,7 @@ The server holds the single source of truth for each room, so two people typing 
   - **Suggest improvements**: reviews the file and gives up to 5 concrete fixes, most important first, each with a pasteable code block
   - **Chat**: ask anything about the code
 
-  Any code block in a reply can be inserted at your cursor. Pick from the Ollama Cloud models your plan can use (default `gemma4:31b-cloud`). If the AI service is down you get a clear error, never a made-up answer
+  Any code block in a reply can be inserted at your cursor. Uses Google Gemini (`gemini-2.5-flash` by default) and falls back to Ollama Cloud (`gemma4:31b-cloud`) if Gemini fails, and the other way round. If the AI service is down you get a clear error, never a made-up answer
 - Works on mobile
 
 ## Run locally
@@ -64,6 +64,7 @@ CORS_ORIGIN=http://localhost:5173
 DATABASE_URL=postgresql://user:password@localhost:5432/collab
 REDIS_URL=redis://localhost:6379
 # Optional — needed for the AI assistant
+GEMINI_API_KEY=your-key
 OLLAMA_CLOUD_API_KEY=your-key
 ```
 
@@ -92,7 +93,9 @@ npm run dev
 | `CORS_ORIGIN` | `http://localhost:5173` | Comma-separated allowed origins (also checked for WebSocket connections); `*` allows any |
 | `DATABASE_URL` | — | PostgreSQL; enables saved rooms and room passwords |
 | `REDIS_URL` | `redis://localhost:6379` | Presence store; the server runs without it |
-| `OLLAMA_CLOUD_API_KEY` | — | Required for the AI assistant |
+| `GEMINI_API_KEY` | — | Main AI model (free key from Google AI Studio) |
+| `GEMINI_MODEL` | `gemini-2.5-flash` | |
+| `OLLAMA_CLOUD_API_KEY` | — | Backup AI model |
 | `OLLAMA_CLOUD_URL` | `https://ollama.com/api` | |
 | `ROOM_TOKEN_SECRET` | derived from `DATABASE_URL` | Secret for signing room access tokens. Set it explicitly in production |
 | `CODE_RUNNER_URL` | `https://wandbox.org/api` | |
@@ -118,7 +121,7 @@ npm run dev
 | `POST` | `/api/ai/explain` | Explain `selection` (with `code` as context), or the whole `code` |
 | `POST` | `/api/ai/suggest` | Up to 5 concrete improvements for `code` |
 | `POST` | `/api/ai/chat` | Chat about `code` (`message`, `history`) |
-| `GET` | `/api/ai/models` | Models available on your Ollama plan |
+| `GET` | `/api/ai/models` | Models the assistant can use (Gemini first) |
 | WS | `/ws?roomId=…&userId=…&userName=…` | Messages: `operation`, `get_document`, `cursor`, `change_language` |
 
 ## Project structure
@@ -128,7 +131,7 @@ backend/src/
   index.ts          Express + WebSocket server, graceful shutdown
   ot/               TextOperation (apply / compose / transform) and the server document
   websocket/        connection manager and message handler
-  services/         persistence, room passwords, code runner, Ollama client, AI prompts
+  services/         persistence, room passwords, code runner, Gemini and Ollama clients, AI prompts
   api/              rooms, run, ai, health
   db/               PostgreSQL queries + migrations, Redis presence
   __tests__/        OT, persistence, WebSocket and feature tests (Vitest)

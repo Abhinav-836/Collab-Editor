@@ -104,6 +104,8 @@ export default function RoomView({ roomId, userName }: { roomId: string; userNam
     socket?.send('change_language', { language: next });
   };
 
+  const [fileReady, setFileReady] = useState(false);
+
   const run = () => {
     setShowRun(true);
     setRunRequest((n) => n + 1);
@@ -183,8 +185,14 @@ export default function RoomView({ roomId, userName }: { roomId: string; userNam
           <button
             type="button"
             onClick={run}
-            disabled={!lang.runnable}
-            title={lang.runnable ? 'Run the code. Output is only shown to you.' : `${lang.name} can't be run`}
+            disabled={!lang.runnable || !fileReady}
+            title={
+              !lang.runnable
+                ? `${lang.name} can't be run`
+                : fileReady
+                  ? 'Run the code. Output is only shown to you.'
+                  : 'Loading the file…'
+            }
             className={`${toolbarBtn} bg-amber font-semibold text-amber-ink hover:opacity-90`}
           >
             Run
@@ -210,7 +218,14 @@ export default function RoomView({ roomId, userName }: { roomId: string; userNam
       <div className="relative flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 bg-editor">
-            {socket && <CollabEditor ref={editorRef} socket={socket} userId={userIdRef.current} language={language} users={users} />}
+            {socket && <CollabEditor
+                ref={editorRef}
+                socket={socket}
+                userId={userIdRef.current}
+                language={language}
+                users={users}
+                onSyncedChange={setFileReady}
+              />}
           </div>
           {showRun && <RunPanel getCode={getCode} language={language} runRequest={runRequest} onClose={() => setShowRun(false)} />}
         </div>

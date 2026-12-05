@@ -146,3 +146,36 @@ describe('CodeRunner', () => {
     await expect(runner.run('python', 'x')).rejects.toBeInstanceOf(RunnerUnavailableError);
   });
 });
+describe('code runner retries Wandbox sandbox hiccups', () => {
+  it('runs again once when Wandbox cannot start a sandbox', async () => {
+    const { CodeRunner } = await import('../services/codeRunner.js');
+    let compiles = 0;
+    const fetchFn = (async (url: string) => {
+      if (String(url).endsWith('/list.json')) return new Response('[]', { status: 200 });
+      compiles += 1;
+      const body =
+        compiles === 1
+          ? { status: '126', program_error: 'Error: OCI runtime error: crun: clone: Resource temporarily unavailable' }
+          : { status: '0', program_output: 'ok\n' };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as unknown as typeof fetch;
+    const runner = new CodeRunner(fetchFn, 'http://wandbox.test');
+    const result = await runner.run('python', 'print("ok")');
+    expect(compiles).toBe(2);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe('ok\n');
+  });
+
+  it("doesn't retry a normal error in the visitor's code", async () => {
+    const { CodeRunner } = await import('../services/codeRunner.js');
+    let compiles = 0;
+    const fetchFn = (async (url: string) => {
+      if (String(url).endsWith('/list.json')) return new Response('[]', { status: 200 });
+      compiles += 1;
+      return new Response(JSON.stringify({ status: '1', program_error: 'NameError: x' }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const result = await new CodeRunner(fetchFn, 'http://wandbox.test').run('python', 'print(x)');
+    expect(compiles).toBe(1);
+    expect(result.exitCode).toBe(1);
+  });
+});

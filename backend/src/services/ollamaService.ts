@@ -1,12 +1,17 @@
 import axios from 'axios';
 import dotenv from 'dotenv';
+import { GEMINI_MODEL, geminiComplete, geminiEnabled, isGeminiModel } from './geminiService.js';
 
 dotenv.config();
 
 const OLLAMA_CLOUD_URL = process.env.OLLAMA_CLOUD_URL || 'https://ollama.com/api';
 const API_KEY = process.env.OLLAMA_CLOUD_API_KEY || '';
 
-export const DEFAULT_MODEL = 'gemma4:31b-cloud';
+/** Ollama Cloud's model: the backup when Gemini is on, the only model otherwise. */
+export const OLLAMA_MODEL = 'gemma4:31b-cloud';
+
+/** Gemini is the main model whenever GEMINI_API_KEY is set. */
+export const DEFAULT_MODEL = geminiEnabled() ? GEMINI_MODEL : OLLAMA_MODEL;
 
 /**
  * Models visitors may pick. Ollama Cloud bills per token, so only models on
@@ -14,7 +19,7 @@ export const DEFAULT_MODEL = 'gemma4:31b-cloud';
  * Add more with OLLAMA_ALLOWED_MODELS=model1,model2 on Render.
  */
 const FREE_TIER_MODELS = new Set<string>([
-  DEFAULT_MODEL,
+  OLLAMA_MODEL,
   ...(process.env.OLLAMA_ALLOWED_MODELS || '')
     .split(',')
     .map((m) => m.trim())
@@ -69,6 +74,7 @@ async function callChat(
  * "gemma4:31b", we automatically try "gemma4:31b-cloud".
  */
 export function normalizeToFreeModel(requested: string): string {
+  if (isGeminiModel(requested)) return geminiEnabled() ? GEMINI_MODEL : OLLAMA_MODEL;
   if (FREE_TIER_MODELS.has(requested)) return requested;
 
   const [base, tag] = requested.split(':');
@@ -81,14 +87,37 @@ export function normalizeToFreeModel(requested: string): string {
   return DEFAULT_MODEL;
 }
 
-const fallbackModelList = (): ModelInfo[] => [
-  { name: DEFAULT_MODEL, modified_at: new Date().toISOString(), size: 0, digest: '' }
-];
+const modelInfo = (name: string): ModelInfo => ({ name, modified_at: new Date().toISOString(), size: 0, digest: '' });
+
+const fallbackModelList = (): ModelInfo[] => [modelInfo(OLLAMA_MODEL)];
+
+/** Gemini first (when it's on), then the Ollama models. */
+const withGemini = (list: ModelInfo[]): ModelInfo[] =>
+  geminiEnabled() ? [modelInfo(GEMINI_MODEL), ...list.filter((m) => m.name !== GEMINI_MODEL)] : list;
 
 export const ollamaService = {
   /** Single-turn completion. Lower temperature for explanations and reviews. */
   async generateCompletion(prompt: string, model: string = DEFAULT_MODEL, temperature = 0.7): Promise<string> {
-    return callChat([{ role: 'user', content: prompt }], normalizeToFreeModel(model), temperature);
+    const chosen = normalizeToFreeModel(model);
+    const ollama = () =>
+      callChat([{ role: 'user', content: prompt }], isGeminiModel(chosen) ? OLLAMA_MODEL : chosen, temperature);
+    if (!geminiEnabled()) return ollama();
+
+    // Try the chosen provider first and the other one if it fails, so one
+    // provider running out of quota doesn't take the assistant down.
+    const order = isGeminiModel(chosen)
+      ? [() => geminiComplete(prompt, temperature), ollama]
+      : [ollama, () => geminiComplete(prompt, temperature)];
+    let lastError: unknown;
+    for (const attempt of order) {
+      try {
+        return await attempt();
+      } catch (error) {
+        lastError = error;
+        console.error('AI provider failed, trying the next one:', (error as Error).message);
+      }
+    }
+    throw lastError;
   },
 
   /** Return only the models the current plan can actually use. */
@@ -100,10 +129,10 @@ export const ollamaService = {
       });
       const allModels: ModelInfo[] = response.data.models || [];
       const freeModels = allModels.filter((m) => FREE_TIER_MODELS.has(m.name));
-      return freeModels.length > 0 ? freeModels : fallbackModelList();
+      return withGemini(freeModels.length > 0 ? freeModels : fallbackModelList());
     } catch (error) {
       console.error('Failed to fetch models:', (error as any).message);
-      return fallbackModelList();
+      return withGemini(fallbackModelList());
     }
   }
 };

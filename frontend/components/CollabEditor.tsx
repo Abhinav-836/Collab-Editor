@@ -24,6 +24,8 @@ interface EditorProps {
   userId: string;
   language?: string;
   users: Array<{ userId: string; userName: string }>;
+  /** Called when the file finishes loading (true) or starts resyncing (false). */
+  onSyncedChange?: (synced: boolean) => void;
 }
 
 interface RemoteCursor {
@@ -61,7 +63,7 @@ const defineTheme: BeforeMount = (monaco) => {
 };
 
 const CollabEditor = forwardRef<EditorHandle, EditorProps>(function CollabEditor(
-  { socket, userId, language = 'javascript', users },
+  { socket, userId, language = 'javascript', users, onSyncedChange },
   ref
 ) {
   const editorRef = useRef<MonacoEditorInstance | null>(null);
@@ -77,6 +79,10 @@ const CollabEditor = forwardRef<EditorHandle, EditorProps>(function CollabEditor
   const [synced, setSynced] = useState(false);
 
   usersRef.current = users;
+
+  useEffect(() => {
+    onSyncedChange?.(synced);
+  }, [synced, onSyncedChange]);
 
   // ---------- helpers ----------
 

@@ -89,6 +89,15 @@ export class CodeRunner {
   }
 
   async run(language: string, code: string, stdin = ''): Promise<RunResult> {
+    const first = await this.runOnce(language, code, stdin);
+    if (!isRunnerHiccup(first)) return first;
+    // Wandbox sometimes can't start a sandbox ("OCI runtime error ... Resource
+    // temporarily unavailable"). That's on their side, so try once more.
+    await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+    return this.runOnce(language, code, stdin);
+  }
+
+  private async runOnce(language: string, code: string, stdin: string): Promise<RunResult> {
     if (!LANGUAGES[language]) throw new RunnerInputError(`Running ${language} isn't supported`);
     const compiler = await this.resolveCompiler(language);
     const source = language === 'java' ? prepareJava(code) : code;
@@ -121,6 +130,12 @@ export class CodeRunner {
     };
   }
 }
+
+const RETRY_DELAY_MS = 1_500;
+
+/** A failure from the runner's own sandbox, not from the visitor's code. */
+export const isRunnerHiccup = (r: RunResult) =>
+  /OCI runtime error|Resource temporarily unavailable/i.test(`${r.stderr}\n${r.compileOutput}`);
 
 export class RunnerInputError extends Error {}
 export class RunnerUnavailableError extends Error {}
