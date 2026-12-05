@@ -48,11 +48,30 @@ describe('AI providers', () => {
     expect(net.calls).toEqual(['gemini']);
   });
 
-  it('falls back to Ollama when Gemini fails', async () => {
-    net.gemini = fail(429, 'quota exceeded');
+  it('retries a busy Gemini before giving up on it', async () => {
+    let n = 0;
+    net.gemini = async () => {
+      n += 1;
+      if (n === 1) return fail(503, 'This model is currently experiencing high demand')();
+      return { data: { candidates: [{ content: { parts: [{ text: 'from gemini' }] } }] } };
+    };
+    const { ollamaService } = await load(true);
+    expect(await ollamaService.generateCompletion('hi')).toBe('from gemini');
+    expect(net.calls).toEqual(['gemini', 'gemini']);
+  });
+
+  it('does not retry Gemini when the key is wrong', async () => {
+    net.gemini = fail(400, 'API key not valid');
     const { ollamaService } = await load(true);
     expect(await ollamaService.generateCompletion('hi')).toBe('from ollama');
     expect(net.calls).toEqual(['gemini', 'ollama']);
+  });
+
+  it('falls back to Ollama when every Gemini model is busy', async () => {
+    net.gemini = fail(429, 'quota exceeded');
+    const { ollamaService } = await load(true);
+    expect(await ollamaService.generateCompletion('hi')).toBe('from ollama');
+    expect(net.calls).toEqual(['gemini', 'gemini', 'gemini', 'ollama']);
   });
 
   it('falls back to Gemini when the Ollama model is picked and Ollama is out of credits', async () => {

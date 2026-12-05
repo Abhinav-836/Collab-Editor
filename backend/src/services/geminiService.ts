@@ -11,6 +11,14 @@ const GEMINI_BASE = (process.env.GEMINI_URL || 'https://generativelanguage.googl
 
 export const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').replace(/^models\//, '');
 
+/**
+ * Tried when the main model is overloaded (503) or rate-limited (429): a
+ * lighter model has its own free-tier limits and is usually less busy.
+ */
+export const GEMINI_BACKUP_MODEL = (process.env.GEMINI_BACKUP_MODEL || 'gemini-2.5-flash-lite').replace(/^models\//, '');
+
+const RETRY_DELAY_MS = 1_200;
+
 export const geminiEnabled = () => Boolean(process.env.GEMINI_API_KEY);
 
 export const isGeminiModel = (model: string) => model.startsWith('gemini-');
@@ -44,7 +52,13 @@ async function generate(model: string, prompt: string, temperature: number): Pro
     `${GEMINI_BASE}/models/${encodeURIComponent(model)}:generateContent`,
     {
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { temperature, maxOutputTokens: 2048 }
+      generationConfig: {
+        temperature,
+        maxOutputTokens: 2048,
+        // 2.5 models "think" before answering by default, which made replies
+        // take 10+ seconds; coding help doesn't need it.
+        ...(/^gemini-2\.5-/.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {})
+      }
     },
     { headers: keyHeader(), timeout: 90_000 }
   );
@@ -57,21 +71,39 @@ async function generate(model: string, prompt: string, temperature: number): Pro
   return text;
 }
 
+const isBusy = (error: any) => [429, 500, 503].includes(error?.response?.status);
+
 export async function geminiComplete(prompt: string, temperature = 0.7): Promise<string> {
   if (!geminiEnabled()) throw new Error('GEMINI_API_KEY is not set');
-  const model = resolvedModel ?? GEMINI_MODEL;
-  try {
-    return await generate(model, prompt, temperature);
-  } catch (error: any) {
-    if (error.response?.status === 404 && !resolvedModel) {
-      const found = await discoverModel();
-      if (found && found !== model) {
-        console.warn(`Gemini model ${model} not found, using ${found}`);
-        resolvedModel = found;
-        return generate(found, prompt, temperature);
+  const main = resolvedModel ?? GEMINI_MODEL;
+  const attempts: Array<{ model: string; wait: number }> = [
+    { model: main, wait: 0 },
+    { model: main, wait: RETRY_DELAY_MS },
+    ...(GEMINI_BACKUP_MODEL && GEMINI_BACKUP_MODEL !== main ? [{ model: GEMINI_BACKUP_MODEL, wait: 0 }] : [])
+  ];
+  let lastError: any;
+  for (const { model, wait } of attempts) {
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    try {
+      return await generate(model, prompt, temperature);
+    } catch (error: any) {
+      lastError = error;
+      if (error.response?.status === 404 && model === main && !resolvedModel) {
+        const found = await discoverModel();
+        if (found && found !== model) {
+          console.warn(`Gemini model ${model} not found, using ${found}`);
+          resolvedModel = found;
+          try {
+            return await generate(found, prompt, temperature);
+          } catch (again) {
+            lastError = again;
+          }
+        }
       }
+      // Only a busy or rate-limited Gemini is worth another try; a bad key isn't.
+      if (!isBusy(lastError)) break;
     }
-    const detail = error.response?.data?.error?.message || error.message;
-    throw new Error(`Gemini: ${String(detail).slice(0, 200)}`);
   }
+  const detail = lastError?.response?.data?.error?.message || lastError?.message;
+  throw new Error(`Gemini: ${String(detail).slice(0, 200)}`);
 }
