@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AIModel, ApiError, NETWORK_ERROR, explainCode, fetchModels, sendChat, suggestImprovements } from '@/lib/api';
 import { track } from '@/lib/track';
+import RichText from './RichText';
 
 interface Message {
   id: number;
@@ -208,9 +209,9 @@ export default function AssistantPanel({ getCode, getSelection, language, onInse
               {splitReply(m.content).map((part, i) =>
                 part.kind === 'text' ? (
                   part.value.trim() && (
-                    <p key={i} className="whitespace-pre-wrap break-words leading-relaxed">
-                      {part.value.trim()}
-                    </p>
+                    <div key={i} className="space-y-2">
+                      <RichText text={part.value.trim()} />
+                    </div>
                   )
                 ) : (
                   <div key={i} className="overflow-hidden rounded-lg border border-line">
