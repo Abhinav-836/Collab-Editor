@@ -166,6 +166,31 @@ describe('code runner retries Wandbox sandbox hiccups', () => {
     expect(result.stdout).toBe('ok\n');
   });
 
+  it('waits and tries again when Wandbox says too many requests', async () => {
+    process.env.RUNNER_BUSY_RETRY_MS = '0';
+    vi.resetModules();
+    const { CodeRunner } = await import('../services/codeRunner.js');
+    let compiles = 0;
+    const fetchFn = (async (url: string) => {
+      if (String(url).endsWith('/list.json')) return new Response('[]', { status: 200 });
+      compiles += 1;
+      if (compiles === 1) return new Response('slow down', { status: 429 });
+      return new Response(JSON.stringify({ status: '0', program_output: 'ok\n' }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const result = await new CodeRunner(fetchFn, 'http://wandbox.test').run('python', 'print("ok")');
+    expect(compiles).toBe(2);
+    expect(result.stdout).toBe('ok\n');
+  });
+
+  it('tells the visitor to wait when Wandbox stays busy', async () => {
+    process.env.RUNNER_BUSY_RETRY_MS = '0';
+    vi.resetModules();
+    const { CodeRunner } = await import('../services/codeRunner.js');
+    const fetchFn = (async (url: string) =>
+      String(url).endsWith('/list.json') ? new Response('[]') : new Response('slow down', { status: 429 })) as unknown as typeof fetch;
+    await expect(new CodeRunner(fetchFn, 'http://wandbox.test').run('python', 'print(1)')).rejects.toThrow(/Press Run again|press Run again/);
+  });
+
   it("doesn't retry a normal error in the visitor's code", async () => {
     const { CodeRunner } = await import('../services/codeRunner.js');
     let compiles = 0;

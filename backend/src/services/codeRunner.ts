@@ -89,7 +89,16 @@ export class CodeRunner {
   }
 
   async run(language: string, code: string, stdin = ''): Promise<RunResult> {
-    const first = await this.runOnce(language, code, stdin);
+    let first: RunResult;
+    try {
+      first = await this.runOnce(language, code, stdin);
+    } catch (err) {
+      // Wandbox limits how often one server may run code. Wait a moment and
+      // try once more before telling the visitor.
+      if (!(err instanceof RunnerBusyError)) throw err;
+      await new Promise((r) => setTimeout(r, BUSY_RETRY_DELAY_MS));
+      first = await this.runOnce(language, code, stdin);
+    }
     if (!isRunnerHiccup(first)) return first;
     // Wandbox sometimes can't start a sandbox ("OCI runtime error ... Resource
     // temporarily unavailable"). That's on their side, so try once more.
@@ -115,6 +124,7 @@ export class CodeRunner {
       const timedOut = (err as Error).name === 'TimeoutError';
       throw new RunnerUnavailableError(timedOut ? 'The code runner timed out' : 'The code runner is unreachable');
     }
+    if (res.status === 429) throw new RunnerBusyError();
     if (!res.ok) throw new RunnerUnavailableError(`The code runner returned HTTP ${res.status}`);
 
     const data = (await res.json()) as Record<string, string | undefined>;
@@ -132,6 +142,7 @@ export class CodeRunner {
 }
 
 const RETRY_DELAY_MS = 1_500;
+const BUSY_RETRY_DELAY_MS = Number(process.env.RUNNER_BUSY_RETRY_MS ?? 3_000);
 
 /** A failure from the runner's own sandbox, not from the visitor's code. */
 export const isRunnerHiccup = (r: RunResult) =>
@@ -139,6 +150,13 @@ export const isRunnerHiccup = (r: RunResult) =>
 
 export class RunnerInputError extends Error {}
 export class RunnerUnavailableError extends Error {}
+
+/** Wandbox answered 429: too many runs from this server right now. */
+export class RunnerBusyError extends RunnerUnavailableError {
+  constructor() {
+    super('Lots of code is being run right now. Wait a few seconds and press Run again.');
+  }
+}
 
 const truncate = (s: string) =>
   s.length > MAX_OUTPUT_CHARS ? `${s.slice(0, MAX_OUTPUT_CHARS)}\n… (output truncated)` : s;
